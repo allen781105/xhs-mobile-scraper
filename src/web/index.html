@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📱 笔记多机自动发布</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        h1 { margin-top: 0; color: #ff2442; border-bottom: 2px solid #f0f0f0; padding-bottom: 15px; }
+        .card { background: #fff; margin-bottom: 20px; }
+        .btn { padding: 10px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; }
+        .btn-primary { background: #ff2442; color: white; }
+        .btn-primary:hover { background: #d91d37; }
+        .btn-secondary { background: #f0f2f5; color: #333; }
+        .btn-secondary:hover { background: #e4e6e9; }
+        .btn-danger { background: #ff4d4f; color: white; }
+        
+        .device-list { margin: 15px 0; border: 1px solid #eee; border-radius: 8px; padding: 10px; max-height: 300px; overflow-y: auto; background: #fafafa; }
+        .device-item { padding: 10px; border-bottom: 1px solid #eee; display: flex; align-items: center; background: white; border-radius: 4px; margin-bottom: 5px; }
+        .device-item:last-child { margin-bottom: 0; }
+        .device-info { margin-left: 10px; flex: 1; }
+        .device-name { font-weight: bold; }
+        .device-id { color: #666; font-size: 12px; }
+        
+        .log-container { background: #1e1e1e; color: #a9b7c6; padding: 15px; border-radius: 8px; height: 400px; overflow-y: auto; font-family: monospace; font-size: 13px; line-height: 1.5; border: 1px solid #333; }
+        .log-entry { margin-bottom: 4px; word-break: break-all; }
+        .log-info { color: #a9b7c6; }
+        .log-error { color: #ff6b6b; }
+        .log-success { color: #69c05b; }
+        .log-warning { color: #ffc107; }
+
+        .actions { display: flex; gap: 10px; margin-top: 20px; justify-content: flex-end; }
+        .status-badge { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 12px; margin-left: 10px; }
+        .status-ready { background: #e6f7ff; color: #1890ff; }
+        .status-running { background: #f6ffed; color: #52c41a; }
+        .main-layout { display: flex; gap: 20px; }
+        .device-panel { flex: 1; min-width: 300px; }
+        .monitor-panel { flex: 2; background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); min-height: 400px; }
+        
+        .monitor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 15px; }
+        .monitor-card { background: #000; padding: 10px; border-radius: 8px; text-align: center; color: white; position: relative; }
+        .monitor-card img { width: 100%; height: auto; border: 1px solid #333; }
+        .monitor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 12px; color: #ccc; }
+        
+        .empty-monitor { display: flex; align-items: center; justify-content: center; height: 100%; color: #ccc; flex-direction: column; }
+    </style>
+</head>
+<body>
+    <div class="container" style="max-width: 1200px;">
+        <!-- Header -->
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <h1 style="margin:0; border:0;">📱 笔记发布任务控制台</h1>
+                <span id="socketStatus" style="font-size: 12px; color: #999;">🔴 未连接</span>
+            </div>
+            <button class="btn btn-secondary" onclick="fetchDevices()">🔄 刷新设备列表</button>
+        </header>
+
+        <div class="main-layout">
+            <!-- Left: Device Control -->
+            <div class="device-panel">
+                <!-- Content Root Input -->
+                <section class="card" style="padding: 15px;">
+                    <div style="font-weight: bold; margin-bottom: 8px;">📂 素材内容根目录</div>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" id="contentRoot" placeholder="例如: /Users/xxx/Desktop/XhsTasks" style="flex: 1; padding: 8px; box-sizing: border-box; border: 1px solid #ddd; border-radius: 4px; font-family: monospace;" onchange="saveContentRoot()">
+                        <button class="btn btn-secondary" onclick="pickFolder()">📂 选择...</button>
+                    </div>
+                    <div style="font-size: 11px; color: #888; margin-top: 5px;">
+                        该目录下应包含以设备备注命名的子文件夹 (含 content.txt, 图片/视频)
+                    </div>
+                </section>
+
+                <section class="card">
+                    <h3>🤖 设备管理 (<span id="deviceCount">0</span>)</h3>
+                    <div id="deviceList" class="device-list"></div>
+                    
+                    <div class="actions" style="justify-content: center; flex-direction: column;">
+                        <button class="btn btn-primary" id="startBtn" onclick="startTask()" disabled style="width:100%">▶️ 开始多机发布</button>
+                        <button class="btn btn-danger" id="stopBtn" onclick="stopTask()" style="display: none; width:100%">⏹ 停止所有任务</button>
+                    </div>
+                </section>
+
+                <section class="card">
+                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h3>📋 运行日志</h3>
+                        <button class="btn btn-secondary" style="padding: 2px 8px; font-size: 12px;" onclick="clearLog()">清空</button>
+                    </div>
+                    <div id="logContainer" class="log-container" style="height: 300px;"></div>
+                </section>
+            </div>
+
+            <!-- Right: Monitor Wall -->
+            <div class="monitor-panel">
+                <h3 style="margin-top:0; border-bottom: 1px solid #eee; padding-bottom: 10px;">🖥️ 实时监控墙</h3>
+                <div id="monitorGrid" class="monitor-grid">
+                    <div class="empty-monitor" id="emptyMonitor">
+                        <div style="font-size: 40px; margin-bottom: 10px;">📺</div>
+                        <div>暂无活动监控</div>
+                        <div style="font-size: 12px; margin-top: 5px;">点击左侧设备列表中的 "👁️" 按钮开启</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const logContainer = document.getElementById('logContainer');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        let activeStreams = new Set(); 
+        let deviceCache = {}; // id -> {model, active}
+
+        // Initialize Content Root from LocalStorage
+        window.addEventListener('load', () => {
+            const savedPath = localStorage.getItem('xhs_content_root');
+            if (savedPath) {
+                document.getElementById('contentRoot').value = savedPath;
+            }
+        });
+
+        function saveContentRoot() {
+            const val = document.getElementById('contentRoot').value;
+            localStorage.setItem('xhs_content_root', val);
+        }
+
+        async function pickFolder() {
+            try {
+                const btn = document.querySelector('button[onclick="pickFolder()"]');
+                const originalText = btn.innerText;
+                btn.innerText = '⌛...';
+                btn.disabled = true;
+
+                const res = await fetch('/api/choose-folder');
+                const data = await res.json();
+                
+                if (data.success && data.path) {
+                    document.getElementById('contentRoot').value = data.path;
+                    saveContentRoot();
+                }
+                
+                btn.innerText = originalText;
+                btn.disabled = false;
+            } catch (e) {
+                console.error(e);
+                alert('打开文件夹选择器失败');
+                document.querySelector('button[onclick="pickFolder()"]').disabled = false;
+            }
+        }
+
+        socket.on('connect', () => {
+             document.getElementById('socketStatus').innerText = '🟢 已连接服务器';
+             document.getElementById('socketStatus').style.color = 'green';
+             fetchDevices();
+        });
+
+        socket.on('disconnect', () => {
+             document.getElementById('socketStatus').innerText = '🔴 服务器断开';
+             document.getElementById('socketStatus').style.color = 'red';
+        });
+
+        socket.on('log', (data) => {
+            const entry = document.createElement('div');
+            entry.className = `log-entry log-${data.type || 'info'}`;
+            const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+            entry.textContent = `[${time}] ${data.message}`;
+            logContainer.appendChild(entry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        });
+
+        socket.on('task-finished', () => {
+             startBtn.disabled = false;
+             startBtn.style.display = 'inline-block';
+             stopBtn.style.display = 'none';
+        });
+
+        async function fetchDevices() {
+             const res = await fetch('/api/devices');
+             const devices = await res.json();
+             
+             // Update Cache
+             devices.forEach(d => { deviceCache[d.id] = d; });
+             renderDevices(devices);
+        }
+
+        function renderDevices(devices) {
+             const list = document.getElementById('deviceList');
+             document.getElementById('deviceCount').innerText = devices.length;
+             
+             if (devices.length === 0) {
+                 list.innerHTML = '<div style="padding: 20px; text-align: center; color: #999;">未检测到设备</div>';
+                 checkForm();
+                 return;
+             }
+
+             list.innerHTML = devices.map(d => `
+                 <div class="device-item" style="justify-content: space-between;">
+                     <div style="display:flex; align-items:center;">
+                         <input type="checkbox" name="device" value="${d.id}" checked onchange="checkForm()">
+                         <div class="device-info">
+                             <div class="device-name">
+                                 ${d.model} 
+                                 <span style="cursor:pointer; opacity:0.5; margin-left:5px;" onclick="editAlias('${d.id}', '${d.alias || ''}')" title="修改备注">✏️</span>
+                             </div>
+                             <div class="device-id">${d.id}</div>
+                         </div>
+                     </div>
+                     <button class="btn btn-secondary btn-sm" onclick="toggleMonitor('${d.id}')" id="btn-mon-${d.id}">
+                        ${activeStreams.has(d.id) ? '🚫' : '👁️'}
+                     </button>
+                 </div>
+             `).join('');
+             checkForm();
+             
+             // Refresh monitor grid logic just in case connection reset
+             refreshMonitorGrid(); 
+        }
+
+        async function editAlias(id, currentAlias) {
+            const newAlias = prompt("请输入设备备注名 (留空则恢复默认):", currentAlias);
+            if (newAlias === null) return; // Cancelled
+
+            try {
+                const res = await fetch('/api/device/alias', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id, alias: newAlias })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    fetchDevices(); // Reload list
+                } else {
+                    alert('修改失败: ' + (data.error || '未知错误'));
+                }
+            } catch (e) {
+                alert('请求失败');
+                console.error(e);
+            }
+        }
+
+        function toggleMonitor(deviceId) {
+            if (activeStreams.has(deviceId)) {
+                activeStreams.delete(deviceId);
+                socket.emit('stream-stop', { deviceId });
+                socket.off(`frame:${deviceId}`);
+            } else {
+                activeStreams.add(deviceId);
+                socket.emit('stream-start', { deviceId });
+                // Listener will be added in refreshMonitorGrid or here?
+                // Better add here to avoid duplicates
+            }
+            // Update UI Button
+            const btn = document.getElementById(`btn-mon-${deviceId}`);
+            if(btn) btn.innerText = activeStreams.has(deviceId) ? '🚫' : '👁️';
+            
+            refreshMonitorGrid();
+        }
+
+        function refreshMonitorGrid() {
+            const grid = document.getElementById('monitorGrid');
+            const placeholder = document.getElementById('emptyMonitor');
+            
+            // Clear current grid content (inefficient but simple)
+            grid.innerHTML = '';
+            
+            if (activeStreams.size === 0) {
+                grid.appendChild(placeholder);
+                placeholder.style.display = 'flex';
+                return;
+            } else {
+                // placeholder.style.display = 'none'; // Re-appending removes it from dom if not careful, but we cleared html
+            }
+            
+            activeStreams.forEach(deviceId => {
+                const info = deviceCache[deviceId] || { model: 'Device' };
+                const div = document.createElement('div');
+                div.className = 'monitor-card';
+                div.innerHTML = `
+                    <div class="monitor-header">
+                        <span>${info.model}</span>
+                        <span style="font-family:monospace">${deviceId}</span>
+                    </div>
+                    <img id="img-${deviceId}" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzMzMyIvPjx0ZXh0IHg9IjUwIiB5PSI1MCIgZmlsbD0iIzY2NiIgZm9udC1zaXplPSIxMiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+V2FpdGluZy4uLjwvdGV4dD48L3N2Zz4=">
+                `;
+                grid.appendChild(div);
+                
+                // Re-bind socket listener if not already?
+                // Actually socket.on adds multiple listeners if called multiple times.
+                // We should ensure we clean up. 
+                // Let's rely on toggleMonitor to manage ON/OFF.
+                
+                // The issue: refreshMonitorGrid rebuilds DOM, so ID changes? No IDs are same.
+                // But the IMG element is new. We need to attach the stream to THIS new img.
+                
+                socket.off(`frame:${deviceId}`); // Clear old to point to new DOM
+                socket.on(`frame:${deviceId}`, (base64) => {
+                    const img = document.getElementById(`img-${deviceId}`);
+                    if(img) img.src = `data:image/png;base64,${base64}`;
+                });
+            });
+        }
+
+        function checkForm() {
+            const checked = document.querySelectorAll('input[name="device"]:checked').length;
+            startBtn.disabled = checked === 0;
+        }
+
+        function startTask() {
+            const selected = Array.from(document.querySelectorAll('input[name="device"]:checked')).map(cb => cb.value);
+            if (selected.length === 0) return;
+
+            const contentRoot = document.getElementById('contentRoot').value.trim();
+            if (!contentRoot) {
+                alert('请先输入【素材内容根目录】！');
+                return;
+            }
+
+            logContainer.innerHTML = ''; // Start fresh
+            startBtn.disabled = true;
+            startBtn.style.display = 'none';
+            stopBtn.style.display = 'inline-block';
+            
+            socket.emit('start-task', { devices: selected, contentRoot });
+        }
+
+        function stopTask() {
+            if(confirm('确定停止所有正在运行的任务吗？')) {
+                socket.emit('stop-task');
+            }
+        }
+        
+        function clearLog() {
+            logContainer.innerHTML = '';
+        }
+    </script>
+</body>
+</html>

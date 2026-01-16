@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# System Files
+.DS_Store
+Thumbs.db
+*.log
+
+# Environment & Secrets
+.env
+*.pem
+private.pem
+public.pem
+
+# Output & Temp Files
+output/
+scraped_products.json
+*.xml
+tmp/
+
+# Editor Directories
+.idea/
+.vscode/
+
+# Build artifacts (if any)
+dist/
+build/
